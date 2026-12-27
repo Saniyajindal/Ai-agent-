@@ -1,17 +1,6 @@
 from datetime import datetime
 from database import ORDERS_DB, log_agent_action, generate_next_order_id
 
-def get_order_details(order_id: str) -> dict:
-    """Fetch order details by order ID."""
-    clean_id = order_id.strip().upper()
-    order = ORDERS_DB.get(clean_id)
-    if not order:
-        result = {"error": f"Order {order_id} not found."}
-        log_agent_action("get_order_details", clean_id, "BLOCKED", result["error"])
-        return result
-
-    log_agent_action("get_order_details", clean_id, "INFO", f"Fetched status: {order['status']}")
-    return order
 def normalize_order_id(order_id: str) -> str:
     clean = order_id.strip().upper().lstrip("#")
     if clean.isdigit():
@@ -21,12 +10,23 @@ def normalize_order_id(order_id: str) -> str:
             suffix = clean[len(prefix):].strip()
             if suffix.isdigit():
                 return f"ORD-{suffix}"
-    return clean    
-    
+    return clean
+
+def get_order_details(order_id: str) -> dict:
+    """Fetch order details by order ID."""
+    clean_id = normalize_order_id(order_id)
+    order = ORDERS_DB.get(clean_id)
+    if not order:
+        result = {"error": f"Order {order_id} not found."}
+        log_agent_action("get_order_details", clean_id, "BLOCKED", result["error"])
+        return result
+
+    log_agent_action("get_order_details", clean_id, "INFO", f"Fetched status: {order['status']}")
+    return order
 
 def check_return_eligibility(order_id: str) -> dict:
     """Check if an order is eligible for return or replacement based on policy."""
-    clean_id = order_id.strip().upper()
+    clean_id = normalize_order_id(order_id)
     order = ORDERS_DB.get(clean_id)
     if not order:
         result = {"eligible": False, "reason": "Order not found."}
@@ -79,7 +79,7 @@ def check_return_eligibility(order_id: str) -> dict:
 
 def initiate_return(order_id: str, return_reason: str) -> dict:
     """Initiates a return for a verified eligible order."""
-    clean_id = order_id.strip().upper()
+    clean_id = normalize_order_id(order_id)
     eligibility = check_return_eligibility(clean_id)
     if not eligibility["eligible"]:
         result = {"success": False, "message": eligibility["reason"]}
@@ -98,7 +98,7 @@ def initiate_return(order_id: str, return_reason: str) -> dict:
 
 def create_replacement(order_id: str, reason: str) -> dict:
     """Creates a brand-new replacement order in the database for a verified eligible delivered order."""
-    clean_id = order_id.strip().upper()
+    clean_id = normalize_order_id(order_id)
     eligibility = check_return_eligibility(clean_id)
     if not eligibility["eligible"]:
         result = {"success": False, "message": eligibility["reason"]}
@@ -132,7 +132,7 @@ def create_replacement(order_id: str, reason: str) -> dict:
 
 def cancel_order(order_id: str, cancellation_reason: str) -> dict:
     """Cancels an order if it has not yet been shipped, delivered, or already cancelled."""
-    clean_id = order_id.strip().upper()
+    clean_id = normalize_order_id(order_id)
     order = ORDERS_DB.get(clean_id)
     if not order:
         result = {"success": False, "message": f"Order {order_id} not found."}
@@ -163,7 +163,7 @@ def cancel_order(order_id: str, cancellation_reason: str) -> dict:
 
 def update_shipping_address(order_id: str, new_address: str) -> dict:
     """Updates the delivery address if the order has not been dispatched yet."""
-    clean_id = order_id.strip().upper()
+    clean_id = normalize_order_id(order_id)
     order = ORDERS_DB.get(clean_id)
     if not order:
         result = {"success": False, "message": f"Order {order_id} not found."}
@@ -194,7 +194,7 @@ def update_shipping_address(order_id: str, new_address: str) -> dict:
 
 def escalate_to_human(order_id: str, reason: str) -> dict:
     """Escalates complex issues or exceptions to human support staff."""
-    clean_id = order_id.strip().upper()
+    clean_id = normalize_order_id(order_id)
     ticket_id = f"TICK-{datetime.now().strftime('%H%M%S')}"
     result = {
         "escalated": True,
