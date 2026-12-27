@@ -61,6 +61,12 @@ def log_agent_action(tool_name: str, order_id: str, decision: str, detail: str):
         "detail": detail
     })
 
+def generate_next_order_id() -> str:
+    """Generates next sequential order ID (e.g., ORD-105)."""
+    nums = [int(oid.split("-")[1]) for oid in ORDERS_DB.keys() if oid.startswith("ORD-") and oid.split("-")[1].isdigit()]
+    next_num = max(nums, default=100) + 1
+    return f"ORD-{next_num}"
+
 def reset_database():
     ORDERS_DB.clear()
     ORDERS_DB.update(get_initial_orders())
