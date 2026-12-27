@@ -38,7 +38,7 @@ Guidelines:
 
 def run_agent_chat():
     chat = client.chats.create(
-        model="gemini-3.8-flash",
+        model="gemini-3.5-flash-lite",  # <-- gemini-3.8-flash ki jagah yeh karo
         config=types.GenerateContentConfig(
             system_instruction=SYSTEM_PROMPT,
             tools=tools_list,
