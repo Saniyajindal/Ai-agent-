@@ -12,6 +12,17 @@ def get_order_details(order_id: str) -> dict:
 
     log_agent_action("get_order_details", clean_id, "INFO", f"Fetched status: {order['status']}")
     return order
+def normalize_order_id(order_id: str) -> str:
+    clean = order_id.strip().upper().lstrip("#")
+    if clean.isdigit():
+        return f"ORD-{clean}"
+    for prefix in ("ORDER ", "ORDER-", "ORD "):
+        if clean.startswith(prefix):
+            suffix = clean[len(prefix):].strip()
+            if suffix.isdigit():
+                return f"ORD-{suffix}"
+    return clean    
+    
 
 def check_return_eligibility(order_id: str) -> dict:
     """Check if an order is eligible for return or replacement based on policy."""
