@@ -1,98 +1,160 @@
 from datetime import datetime
-from database import ORDERS_DB
+from database import ORDERS_DB, log_agent_action
 
 def get_order_details(order_id: str) -> dict:
     """Fetch order details by order ID."""
-    order = ORDERS_DB.get(order_id.strip().upper())
+    clean_id = order_id.strip().upper()
+    order = ORDERS_DB.get(clean_id)
     if not order:
-        return {"error": f"Order {order_id} not found."}
+        result = {"error": f"Order {order_id} not found."}
+        log_agent_action("get_order_details", clean_id, "BLOCKED", result["error"])
+        return result
+
+    log_agent_action("get_order_details", clean_id, "INFO", f"Fetched status: {order['status']}")
     return order
 
 def check_return_eligibility(order_id: str) -> dict:
     """Check if an order is eligible for return based on policy."""
-    order = ORDERS_DB.get(order_id.strip().upper())
+    clean_id = order_id.strip().upper()
+    order = ORDERS_DB.get(clean_id)
     if not order:
-        return {"eligible": False, "reason": "Order not found."}
+        result = {"eligible": False, "reason": "Order not found."}
+        log_agent_action("check_return_eligibility", clean_id, "BLOCKED", result["reason"])
+        return result
+
+    if not order.get("is_returnable", True):
+        result = {"eligible": False, "reason": "This item is non-returnable per store policy."}
+        log_agent_action("check_return_eligibility", clean_id, "BLOCKED", result["reason"])
+        return result
+
+    if order["return_status"] == "RETURN_REQUESTED":
+        result = {"eligible": False, "reason": f"A return has already been requested for order {clean_id}."}
+        log_agent_action("check_return_eligibility", clean_id, "BLOCKED", result["reason"])
+        return result
 
     if order["status"] != "DELIVERED":
-        return {
+        result = {
             "eligible": False,
             "reason": f"Order is currently '{order['status']}'. Returns are only permitted for delivered items."
         }
+        log_agent_action("check_return_eligibility", clean_id, "BLOCKED", result["reason"])
+        return result
+
+    if not order.get("delivery_date"):
+        result = {"eligible": False, "reason": "Delivery date record is missing; please escalate to support."}
+        log_agent_action("check_return_eligibility", clean_id, "BLOCKED", result["reason"])
+        return result
 
     delivery_date = datetime.strptime(order["delivery_date"], "%Y-%m-%d")
     days_since_delivery = (datetime.now() - delivery_date).days
 
     if days_since_delivery > order["return_window_days"]:
-        return {
+        result = {
             "eligible": False,
             "reason": f"Delivery was {days_since_delivery} days ago, exceeding the {order['return_window_days']}-day return window."
         }
+        log_agent_action("check_return_eligibility", clean_id, "BLOCKED", result["reason"])
+        return result
 
-    return {
+    result = {
         "eligible": True,
         "reason": f"Delivered {days_since_delivery} days ago. Within valid {order['return_window_days']}-day window."
     }
+    log_agent_action("check_return_eligibility", clean_id, "ALLOWED", result["reason"])
+    return result
 
 def initiate_return(order_id: str, return_reason: str) -> dict:
     """Initiates a return for a verified eligible order."""
-    eligibility = check_return_eligibility(order_id)
+    clean_id = order_id.strip().upper()
+    eligibility = check_return_eligibility(clean_id)
     if not eligibility["eligible"]:
-        return {"success": False, "message": eligibility["reason"]}
+        result = {"success": False, "message": eligibility["reason"]}
+        log_agent_action("initiate_return", clean_id, "BLOCKED", result["message"])
+        return result
 
-    order = ORDERS_DB[order_id.strip().upper()]
+    order = ORDERS_DB[clean_id]
     order["return_status"] = "RETURN_REQUESTED"
-    order["return_reason"] = return_reason
-    return {
+    order["return_reason"] = return_reason.strip()
+    result = {
         "success": True,
-        "message": f"Return successfully initiated for order {order['order_id']}. Return pickup scheduled within 48 hours."
+        "message": f"Return successfully initiated for order {clean_id}. Return pickup scheduled within 48 hours."
     }
+    log_agent_action("initiate_return", clean_id, "ALLOWED", f"Reason: {order['return_reason']}")
+    return result
 
 def cancel_order(order_id: str, cancellation_reason: str) -> dict:
-    """Cancels an order if it has not yet been shipped or delivered."""
-    order = ORDERS_DB.get(order_id.strip().upper())
+    """Cancels an order if it has not yet been shipped, delivered, or already cancelled."""
+    clean_id = order_id.strip().upper()
+    order = ORDERS_DB.get(clean_id)
     if not order:
-        return {"success": False, "message": f"Order {order_id} not found."}
+        result = {"success": False, "message": f"Order {order_id} not found."}
+        log_agent_action("cancel_order", clean_id, "BLOCKED", result["message"])
+        return result
+
+    if order["status"] == "CANCELLED":
+        result = {"success": False, "message": f"Order {clean_id} is already cancelled."}
+        log_agent_action("cancel_order", clean_id, "BLOCKED", result["message"])
+        return result
 
     if order["status"] in ["SHIPPED", "DELIVERED"]:
-        return {
+        result = {
             "success": False,
-            "message": f"Cannot cancel order {order_id}. Current status is '{order['status']}'. Once shipped, items can only be returned after delivery."
+            "message": f"Cannot cancel order {clean_id}. Current status is '{order['status']}'. Once shipped, items can only be returned after delivery."
         }
+        log_agent_action("cancel_order", clean_id, "BLOCKED", result["message"])
+        return result
 
     order["status"] = "CANCELLED"
-    order["cancellation_reason"] = cancellation_reason
-    return {
+    order["cancellation_reason"] = cancellation_reason.strip()
+    result = {
         "success": True,
-        "message": f"Order {order_id} has been successfully cancelled. Refund initiated to original payment method."
+        "message": f"Order {clean_id} has been successfully cancelled. Refund initiated to original payment method."
     }
+    log_agent_action("cancel_order", clean_id, "ALLOWED", f"Cancelled ({order['cancellation_reason']})")
+    return result
 
 def update_shipping_address(order_id: str, new_address: str) -> dict:
     """Updates the delivery address if the order has not been dispatched yet."""
-    order = ORDERS_DB.get(order_id.strip().upper())
+    clean_id = order_id.strip().upper()
+    order = ORDERS_DB.get(clean_id)
     if not order:
-        return {"success": False, "message": f"Order {order_id} not found."}
+        result = {"success": False, "message": f"Order {order_id} not found."}
+        log_agent_action("update_shipping_address", clean_id, "BLOCKED", result["message"])
+        return result
+
+    if not new_address.strip():
+        result = {"success": False, "message": "New shipping address cannot be empty."}
+        log_agent_action("update_shipping_address", clean_id, "BLOCKED", result["message"])
+        return result
 
     if order["status"] in ["SHIPPED", "DELIVERED", "CANCELLED"]:
-        return {
+        result = {
             "success": False,
-            "message": f"Cannot update address for order {order_id} because status is '{order['status']}'."
+            "message": f"Cannot update address for order {clean_id} because status is '{order['status']}'."
         }
+        log_agent_action("update_shipping_address", clean_id, "BLOCKED", result["message"])
+        return result
 
     old_address = order["shipping_address"]
     order["shipping_address"] = new_address.strip()
-    return {
+    result = {
         "success": True,
-        "message": f"Shipping address for order {order_id} updated from '{old_address}' to '{new_address}'."
+        "message": f"Shipping address for order {clean_id} updated from '{old_address}' to '{order['shipping_address']}'."
     }
+    log_agent_action("update_shipping_address", clean_id, "ALLOWED", f"Updated to: {order['shipping_address']}")
+    return result
 
 def escalate_to_human(order_id: str, reason: str) -> dict:
     """Escalates complex issues or exceptions to human support staff."""
-    return {
+    clean_id = order_id.strip().upper()
+    ticket_id = f"TICK-{datetime.now().strftime('%H%M%S')}"
+    result = {
         "escalated": True,
-        "ticket_id": f"TICK-{datetime.now().strftime('%H%M%S')}",
-        "summary": f"Escalated order {order_id}: {reason}"
+        "ticket_id": ticket_id,
+        "summary": f"Escalated order {clean_id}: {reason}"
     }
+    log_agent_action("escalate_to_human", clean_id, "ESCALATED", f"{ticket_id} — {reason}")
+    return result
 
 AVAILABLE_TOOLS = {
     "get_order_details": get_order_details,
